@@ -25,13 +25,19 @@ void main() {
     expect(Save.skin, 'fire');
     expect(Save.bank, 5000 - 150);
     await t.pageBack();
-    await t.pumpAndSettle();
+    // В меню снова бежит фон (тикер), поэтому без pumpAndSettle.
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 20));
+    }
 
     await t.tap(find.text('Рекорды друзей'));
     await t.pumpAndSettle();
     expect(find.text('Войти'), findsOneWidget);
     await t.pageBack();
-    await t.pumpAndSettle();
+    // В меню снова бежит фон (тикер), поэтому без pumpAndSettle.
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 20));
+    }
 
     await t.tap(find.text('Как играть'));
     await t.pumpAndSettle();
