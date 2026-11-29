@@ -228,7 +228,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   Widget _hud() => Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Flexible(
+            fit: FlexFit.tight,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${world.score}', style: pixelStyle(30)),
             Text('❄ ${world.flakes}   ${(world.dist / 10).round()} м', style: pixelStyle(15, color: W.ice)),
             const SizedBox(height: 6),
@@ -249,9 +251,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
               ),
             ] else
               Text('${zoneNames[world.zone.index]} · до босса ${math.max(0, (world.zoneIndex + 1) * zoneMeters - world.meters)} м',
-                  style: pixelStyle(11, color: W.muted)),
-          ]),
-          const Spacer(),
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: pixelStyle(11, color: W.muted)),
+            ]),
+          ),
           Text(widget.daily ? 'забег дня' : 'рекорд ${math.max(Save.best, finished ? 0 : world.score)}', style: pixelStyle(13, color: W.muted)),
           const SizedBox(width: 6),
           IconButton(
