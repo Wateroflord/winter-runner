@@ -1,0 +1,32 @@
+# Сборка — общая для всех приложений Winter: winter-hub/.github/workflows/flutter-app.yml
+# (отдельный APK под каждый процессор, подпись, релиз, Windows-установщик).
+name: Build Winter Runner
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - '.github/workflows/check.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Выпустить релиз (выключи, чтобы только проверить сборку)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    uses: Wateroflord/winter-hub/.github/workflows/flutter-app.yml@main
+    secrets: inherit
+    with:
+      project: winter_runner
+      org: com.winterhub
+      asset: Winter-Runner
+      title: Зимний раннер
+      win_title: Winter Runner
+      win_size: '1100, 640'
+      publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
