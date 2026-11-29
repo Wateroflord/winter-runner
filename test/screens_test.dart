@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:winter_runner/engine.dart';
 import 'package:winter_runner/game_screen.dart';
 import 'package:winter_runner/main.dart';
+import 'package:winter_runner/painter.dart';
 import 'package:winter_runner/sprites.dart';
 import 'package:winter_runner/store.dart';
 
