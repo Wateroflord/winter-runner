@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!-- Обложка и шапка для itch.io. Открыть в браузере: art.html?kind=cover (630×500) или ?kind=header (960×300),
+     правой кнопкой по картинке → «Сохранить». Всё рисуется пикселями, как в самой игре. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block;image-rendering:pixelated}</style></head>
+<body><canvas id="c"></canvas><script>
+const kind = new URLSearchParams(location.search).get('kind') || 'cover';
+const [W, H, S] = kind === 'header' ? [480, 150, 2] : [315, 250, 2];
+const cv = document.getElementById('c'); cv.width = W * S; cv.height = H * S;
+const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.scale(S, S);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
+const GROUND = H - 34;
+
+// Небо полосами
+const sky = ['#050A1A', '#070E22', '#0B1630', '#101D3E', '#13234A', '#1A2D57', '#213863', '#2A4677'];
+sky.forEach((c, i) => px(0, i * GROUND / sky.length, W, GROUND / sky.length + 1, c));
+for (let i = 0; i < W * 0.35; i++) { const b = rnd() < .12; px(rnd() * W, rnd() * GROUND * .7, b ? 2 : 1, b ? 2 : 1, `rgba(255,255,255,${.35 + rnd() * .6})`); }
+// Северное сияние
+[['#5EE6A8', .20, 30, 0], ['#7FD8FF', .22, 44, 1.7], ['#B57BFF', .20, 58, 3.1]].forEach(([c, a, y0, ph]) => {
+  g.globalAlpha = a;
+  for (let x = 0; x < W; x++) { const y = y0 + Math.sin(x / 38 + ph) * 9 + Math.sin(x / 13 + ph) * 3; px(x, y, 1, 14 + Math.sin(x / 21 + ph) * 5, c); }
+  g.globalAlpha = 1;
+});
+// Луна
+const moon = (cx, cy, r, c) => { for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) px(cx + x, cy + y, 1, 1, c); };
+const mx = kind === 'header' ? W - 60 : W - 46;
+g.globalAlpha = .15; moon(mx, 34, 17, '#C8EEFF'); g.globalAlpha = 1;
+moon(mx, 34, 10, '#EAF2FF'); moon(mx + 3, 32, 8, '#CFE2F7');
+// Горы
+const ridge = (pts, fill, snow) => {
+  for (let x = 0; x < W; x++) {
+    let y = GROUND; for (let i = 0; i < pts.length - 1; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[i + 1]; if (x >= x1 * W && x <= x2 * W) y = y1 + (y2 - y1) * (x - x1 * W) / ((x2 - x1) * W); }
+    px(x, y, 1, GROUND - y, fill); px(x, y, 1, 3, snow);
+  }
+};
+ridge([[0, GROUND - 40], [.12, GROUND - 62], [.22, GROUND - 48], [.36, GROUND - 80], [.5, GROUND - 52], [.62, GROUND - 74], [.76, GROUND - 50], [.88, GROUND - 70], [1, GROUND - 46]], '#2C4675', '#A9C1E2');
+// Ёлки
+const pine = (x, base, h, c, snow) => {
+  const w = h * .55; px(x - 1, base - h * .12, 2, h * .12, '#2A1C16');
+  for (let y = 0; y < h * .9; y++) { const t = y / (h * .9), tier = (t * 3) % 1, half = Math.max(1, Math.round(w / 2 * (0.35 + t * .65) * (0.55 + tier * .45))); px(x - half, base - h + y, half * 2, 1, c); if (tier < .12 && y > 2) px(x - half + 1, base - h + y, Math.max(1, half - 1), 1, snow); }
+};
+for (let i = 0; i < W / 14; i++) pine(i * 14 + rnd() * 8, GROUND, 26 + rnd() * 16, '#16284A', '#3B5683');
+for (let i = 0; i < W / 46; i++) { const x = i * 46 + rnd() * 20; if (Math.abs(x - W * .42) > 40) pine(x, GROUND + 2, 54 + rnd() * 26, '#0F1E38', '#B8CDE8'); }
+// Земля
+px(0, GROUND, W, H - GROUND, '#DDE9F8'); px(0, GROUND, W, 2, '#FFFFFF');
+for (let i = 0; i < W / 22; i++) px(rnd() * W, GROUND + 6 + rnd() * (H - GROUND - 10), 6 + rnd() * 14, 2, '#B8CDE8');
+// Снеговик
+const snowman = (cx, base) => {
+  moon(cx, base - 9, 9, '#F4F8FF'); moon(cx, base - 22, 7, '#F4F8FF'); moon(cx + 2, base - 7, 6, '#E6EEF9');
+  px(cx - 3, base - 25, 2, 2, '#14182E'); px(cx + 1, base - 25, 2, 2, '#14182E'); px(cx - 7, base - 22, 5, 2, '#FF8A3D');
+  px(cx - 6, base - 31, 12, 2, '#14182E'); px(cx - 4, base - 37, 8, 6, '#14182E'); px(cx - 4, base - 33, 8, 1, '#FF5A4E');
+  px(cx - 15, base - 16, 7, 1, '#5A3A24'); px(cx + 8, base - 15, 7, 1, '#5A3A24');
+};
+// Ворона
+const crow = (x, y) => {
+  const m = ['..........KK..', '.........KKKYY', 'KKK....KKKKWK.', '.KKKKKKKKKKK..', '...KKKKKKKK...', '.....DDDD.....', '......DD......'];
+  const cc = {K: '#0B0F20', D: '#2A3358', Y: '#FFC24D', W: '#EAF2FF'};
+  m.forEach((row, r) => [...row].forEach((ch, c) => { if (cc[ch]) px(x + c * 2, y + r * 2, 2, 2, cc[ch]); }));
+};
+// Снежинка-бонус
+const flake = (x, y) => { px(x - 3, y, 7, 1, '#7FD8FF'); px(x, y - 3, 1, 7, '#7FD8FF'); px(x - 2, y - 2, 1, 1, '#EAF8FF'); px(x + 2, y + 2, 1, 1, '#EAF8FF'); px(x + 2, y - 2, 1, 1, '#EAF8FF'); px(x - 2, y + 2, 1, 1, '#EAF8FF'); };
+// Герой (кадр прыжка из игры)
+const jump = ['.....hh......', '....HHHH.....', '...HHHHHH....', '...hhhhhhh...', '...SSSSSSS...', '...SSSSSES...', '...SSSSSSS...', '.FFFFFFFFFF..', 'F...CCCCCCGG.', '...GCCCCCC...', '..GGCCCCCC...', '....CCCCCC...', '....CCCCCC...', '....LLLLLL...', '...LLL..LLL..', '...LL....LL..', '...BB....BB..', '..BBB...BBB..'];
+const col = {H: '#EAF2FF', h: '#7FD8FF', S: '#F2C9A0', E: '#14182E', F: '#7FD8FF', C: '#2B4C7E', G: '#7FD8FF', L: '#1C2440', B: '#3A2A22'};
+const hero = (x, y, p, alpha = 1, tint) => { g.globalAlpha = alpha; jump.forEach((row, r) => [...row].forEach((ch, c) => { if (col[ch]) px(x + c * p, y + r * p, p, p, tint || col[ch]); })); g.globalAlpha = 1; };
+// Пиксельные буквы 5×7
+const F = {W: '10001100011000110101101011010101010', I: '11111001000010000100001000010011111', N: '10001110011100110101100111001110001', T: '11111001000010000100001000010000100', E: '11111100001000011110100001000011111', R: '11110100011000111110101001001010001', U: '10001100011000110001100011000101110', ' ': '0'.repeat(35)};
+const word = (t, x, y, p, c, sh) => [...t].forEach((ch, i) => { const b = F[ch]; for (let k = 0; k < 35; k++) if (b[k] === '1') { const gx = x + i * 6 * p + (k % 5) * p, gy = y + Math.floor(k / 5) * p; if (sh) px(gx + p / 2 + .5, gy + p / 2 + .5, p, p, sh); px(gx, gy, p, p, c); } });
+const wordW = (t, p) => t.length * 6 * p - p;
+
+if (kind === 'header') {
+  snowman(W - 110, GROUND); crow(W - 170, GROUND - 78); [W - 212, W - 200, W - 188].forEach(x => flake(x, GROUND - 56));
+  hero(W - 292, GROUND - 60, 3, .28, '#B57BFF');
+  hero(W - 262, GROUND - 66, 3);
+  word('WINTER', 22, 28, 5, '#7FD8FF', '#0A1020'); word('RUNNER', 22, 72, 5, '#F4F8FF', '#0A1020');
+} else {
+  const p = 4, tw = wordW('WINTER', p);
+  word('WINTER', (W - tw) / 2, 16, p, '#7FD8FF', '#0A1020'); word('RUNNER', (W - tw) / 2, 52, p, '#F4F8FF', '#0A1020');
+  snowman(W - 58, GROUND); crow(W - 132, GROUND - 92); [52, 66, 80].forEach(x => flake(W * .5 + x - 30, GROUND - 74));
+  hero(W * .28 - 22, GROUND - 74, 3, .28, '#B57BFF');
+  hero(W * .28, GROUND - 80, 3);
+}
+// Падающий снег сверху всего
+for (let i = 0; i < W / 5; i++) { const s = rnd() < .2 ? 2 : 1; px(rnd() * W, rnd() * H, s, s, `rgba(255,255,255,${.45 + rnd() * .5})`); }
+document.title = 'ready';
+</script></body></html>
