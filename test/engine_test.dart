@@ -5,10 +5,11 @@ import 'package:winter_runner/engine.dart';
 void autopilot(World w) {
   for (final o in w.obstacles) {
     final ahead = o.x - (World.playerX + World.playerW);
-    if (ahead < 0 || ahead > w.speed * 0.32) continue;
-    if (o.kind == ObKind.crow) {
+    final sp = w.speed + (o.kind == ObKind.snowballLow || o.kind == ObKind.snowballHigh ? 170 : 0);
+    if (ahead < 0 || ahead > sp * 0.32) continue;
+    if (isHigh(o.kind)) {
       if (w.onGround) w.slide(hold: true);
-    } else if (w.onGround && ahead < w.speed * 0.2) {
+    } else if (w.onGround && ahead < sp * 0.2) {
       w.release();
       w.jump();
     }
@@ -98,7 +99,7 @@ void main() {
     for (var seed = 1; seed <= 20; seed++) {
       final w = World(seed: seed);
       var steps = 0;
-      while (!w.over && steps < 60 * 45) {
+      while (!w.over && steps < 60 * 60) {
         autopilot(w);
         w.step(1 / 60);
         steps++;
@@ -126,5 +127,77 @@ void main() {
     expect(skinById('нет').id, 'ice');
     expect(skins.first.price, 0);
     expect(const Perks(magnetLevel: 2).magnetSeconds, 10);
+  });
+
+  test('зоны и босс: на 1000 м начинается бой, потом новая зона и награда', () {
+    final w = World(seed: 4);
+    w.dist = zoneMeters * 10.0 - 5;
+    w.t = 30;
+    w.step(1 / 60);
+    w.step(1 / 60);
+    expect(w.inBoss, isTrue);
+    expect(w.events, contains('boss'));
+    w.obstacles.clear();
+    var thrown = 0;
+    final before = w.flakes;
+    for (var i = 0; i < 60 * 16 && !w.over; i++) {
+      w.events.clear();
+      autopilot(w);
+      w.step(1 / 60);
+      if (w.events.contains('throw')) thrown++;
+    }
+    expect(w.over, isFalse, reason: 'бот должен пережить босса');
+    expect(thrown, greaterThan(5));
+    expect(w.inBoss, isFalse);
+    expect(w.zone, Zone.cave);
+    expect(w.bossesBeaten, 1);
+    expect(w.flakes, greaterThanOrEqualTo(before + 30));
+  });
+
+  test('в пещере свои препятствия: сосульки — пригнуться', () {
+    final w = World(seed: 8)..zoneIndex = 1;
+    w.t = 20;
+    final kinds = <ObKind>{};
+    for (var i = 0; i < 60 * 40; i++) {
+      autopilot(w);
+      w.step(1 / 60);
+      kinds.addAll(w.obstacles.map((o) => o.kind));
+      if (w.over || w.inBoss) break;
+    }
+    expect(kinds.contains(ObKind.crow), isFalse);
+    expect(kinds.intersection({ObKind.icicle, ObKind.bat, ObKind.rock}), isNotEmpty);
+    expect(isHigh(ObKind.icicle), isTrue);
+    expect(isHigh(ObKind.rock), isFalse);
+    final ic = obSize[ObKind.icicle]!;
+    expect(World.slideH, lessThan(ic.$3));
+  });
+
+  test('призрак: запись, строка и обратно', () {
+    final w = World(seed: 2, recordGhost: true);
+    for (var i = 0; i < 60; i++) {
+      if (i == 10) w.jump();
+      w.step(1 / 60);
+    }
+    expect(w.ghost.length, inInclusiveRange(9, 11)); // каждые 0,1 с
+    expect(w.ghost.any((v) => v > 0 && v < 255), isTrue);
+    final back = ghostFromString(ghostToString(w.ghost));
+    expect(back, w.ghost);
+    expect(decodeGhostSample(encodeGhostSample(0, true)), (0.0, true));
+    expect(decodeGhostSample(encodeGhostSample(100, false)).$1, 100);
+    expect(ghostFromString('не base64!'), isEmpty);
+  });
+
+  test('забег дня: один сид на день у всех', () {
+    final a = DateTime.utc(2026, 11, 29, 1), b = DateTime.utc(2026, 11, 29, 23);
+    expect(dailySeed(a), dailySeed(b));
+    expect(dailySeed(a), isNot(dailySeed(DateTime.utc(2026, 11, 30))));
+    expect(dailyKey(a), '2026-11-29');
+    // Одинаковый сид — одинаковые препятствия.
+    final w1 = World(seed: dailySeed(a)), w2 = World(seed: dailySeed(b));
+    for (var i = 0; i < 600; i++) {
+      w1.step(1 / 60);
+      w2.step(1 / 60);
+    }
+    expect(w1.obstacles.map((o) => o.kind).toList(), w2.obstacles.map((o) => o.kind).toList());
   });
 }

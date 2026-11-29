@@ -44,6 +44,17 @@ void main() {
     await t.tap(find.text('Как играть'));
     await t.pumpAndSettle();
     expect(find.text('Вороны'), findsOneWidget);
+    expect(find.text('Зоны и боссы'), findsOneWidget);
+    await t.pageBack();
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 20));
+    }
+
+    await t.tap(find.text('Забег дня'));
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Бежать'), findsOneWidget);
   });
 
   testWidgets('забег рисуется, прыжок работает, после столкновения — итог', (t) async {
@@ -84,5 +95,29 @@ void main() {
       expect(t.takeException(), isNull);
     }
     t.view.reset();
+  });
+
+  testWidgets('забег дня с призраком и бой с боссом рисуются', (t) async {
+    t.view.physicalSize = const Size(1280, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(
+      home: GameScreen(sprites: Sprites.none, daily: true, ghosts: [Ghost('Вова', [0, 10, 40, 80, 40, 10, 0, 255, 255, 0])]),
+    ));
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    final state = t.state(find.byType(GameScreen)) as dynamic;
+    final World w = state.world;
+    expect(w.recordGhost, isTrue);
+    // Перематываем к боссу.
+    w.dist = zoneMeters * 10.0 - 2;
+    w.obstacles.clear();
+    for (var i = 0; i < 120; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+      if (w.over) break;
+    }
+    expect(t.takeException(), isNull);
+    expect(w.inBoss || w.over, isTrue);
   });
 }

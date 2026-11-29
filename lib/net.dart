@@ -85,4 +85,47 @@ class Leaderboard {
         ),
     ];
   }
+
+  /// Результат «Забега дня» (сервер хранит лучший и его призрак).
+  static Future<void> submitDaily(String day, int score, String ghost) async {
+    if (!loggedIn) return;
+    try {
+      await http
+          .post(Uri.parse('$server/api/wc/runner/daily'),
+              headers: {'Content-Type': 'application/json', 'Authorization': token},
+              body: jsonEncode({'day': day, 'score': score, 'ghost': ghost}))
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  /// Таблица «Забега дня»: [(имя, очки, призрак, это я)] по убыванию.
+  static Future<List<(String, int, String, bool)>> daily(String day) async {
+    final r = await http.get(
+      Uri.parse('$server/api/collections/runner_daily/records').replace(queryParameters: {
+        'filter': "day = '$day'",
+        'sort': '-score',
+        'perPage': '50',
+        'expand': 'user',
+        'fields': 'score,ghost,user,expand.user.name,expand.user.username',
+      }),
+      headers: {'Authorization': token},
+    ).timeout(const Duration(seconds: 12));
+    if (r.statusCode == 401 || r.statusCode == 403) throw 'Вход устарел — войди заново';
+    if (r.statusCode == 404) throw 'Обнови Winter Chat Server через Winter Hub — в старом нет «Забега дня»';
+    if (r.statusCode != 200) throw 'Сервер ответил ${r.statusCode}';
+    final items = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['items'] as List? ?? [];
+    return [
+      for (final it in items.whereType<Map>())
+        (
+          () {
+            final u = (it['expand'] as Map?)?['user'] as Map?;
+            final n = '${u?['name'] ?? ''}'.trim();
+            return n.isNotEmpty ? n : '${u?['username'] ?? 'Кто-то'}';
+          }(),
+          (it['score'] as num?)?.toInt() ?? 0,
+          '${it['ghost'] ?? ''}',
+          it['user'] == me,
+        ),
+    ];
+  }
 }

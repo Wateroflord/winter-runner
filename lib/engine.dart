@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 /// Движок «Зимнего раннера» — чистая логика без Flutter (проверяется тестами).
@@ -5,7 +6,17 @@ import 'dart:math' as math;
 /// Мир: земля на y = 0, вверх — плюс. Игрок стоит на месте по x, мир едет на него справа налево.
 /// Единицы — «пиксели мира»: высота видимой части ≈ 360.
 
-enum ObKind { snowman, tallSnowman, ice, log, crow }
+enum ObKind { snowman, tallSnowman, ice, log, crow, icicle, bat, rock, eagle, snowballLow, snowballHigh }
+
+/// Зоны: каждые 1000 м — новая, на границе — босс.
+enum Zone { forest, cave, mountains }
+
+const zoneNames = ['Зимний лес', 'Ледяная пещера', 'Горы'];
+const bossNames = ['Снежный великан', 'Ледяной голем', 'Горный йети'];
+
+/// Метров в одной зоне (1 м = 10 единиц мира).
+const zoneMeters = 1000;
+const bossSeconds = 14.0;
 
 enum PickKind { flake, magnet, shield, double }
 
@@ -32,7 +43,16 @@ const obSize = {
   ObKind.ice: (46.0, 24.0, 0.0),
   ObKind.log: (72.0, 20.0, 0.0),
   ObKind.crow: (34.0, 20.0, 34.0), // летит на уровне головы — пригнись
+  ObKind.bat: (30.0, 18.0, 34.0), // то же в пещере
+  ObKind.eagle: (40.0, 20.0, 34.0), // то же в горах
+  ObKind.icicle: (20.0, 46.0, 28.0), // сосулька свисает сверху — пригнись
+  ObKind.rock: (34.0, 30.0, 0.0),
+  ObKind.snowballLow: (18.0, 18.0, 0.0), // снежок босса по земле — прыгай
+  ObKind.snowballHigh: (18.0, 18.0, 30.0), // снежок босса на уровне головы — пригнись
 };
+
+/// Нужно пригнуться (иначе — прыгать).
+bool isHigh(ObKind k) => k == ObKind.crow || k == ObKind.bat || k == ObKind.eagle || k == ObKind.icicle || k == ObKind.snowballHigh;
 
 class Pickup {
   final PickKind kind;
@@ -83,9 +103,25 @@ class World {
   /// Что случилось за последний шаг — для звука и вибрации.
   final events = <String>[];
 
-  World({int seed = 1, this.perks = const Perks()})
+  // Зоны и босс.
+  int zoneIndex = 0; // сколько зон пройдено (0 — первая)
+  double bossLeft = 0; // идёт бой с боссом, сек
+  double _nextThrow = 0;
+  int bossesBeaten = 0;
+  double bossWindup = 0; // замах перед броском (для анимации)
+
+  /// Запись «призрака»: высота игрока каждые 0,1 с.
+  final bool recordGhost;
+  final ghost = <int>[];
+  double _ghostT = 0;
+
+  World({int seed = 1, this.perks = const Perks(), this.recordGhost = false})
       : rnd = math.Random(seed),
         shield = perks.startShield;
+
+  Zone get zone => Zone.values[zoneIndex % 3];
+  bool get inBoss => bossLeft > 0;
+  int get meters => (dist / 10).floor();
 
   bool get onGround => y <= 0;
   bool get sliding => slideLeft > 0 || (slideHeld && onGround);
@@ -144,10 +180,23 @@ class World {
     for (final p in pickups) {
       p.x -= dx;
     }
+    // Снежки босса летят быстрее мира.
+    for (final o in obstacles) {
+      if (o.kind == ObKind.snowballLow || o.kind == ObKind.snowballHigh) o.x -= 170 * dt;
+    }
     obstacles.removeWhere((o) => o.x + o.w < -60);
     pickups.removeWhere((p) => p.taken || p.x < -40);
 
-    _spawn();
+    if (recordGhost) {
+      _ghostT += dt;
+      while (_ghostT >= 0.1) {
+        _ghostT -= 0.1;
+        ghost.add(encodeGhostSample(y, sliding));
+      }
+    }
+
+    _bossStep(dt);
+    if (!inBoss) _spawn();
     _collect(dt);
     _collide();
   }
@@ -157,18 +206,54 @@ class World {
   /// Минимальный просвет между препятствиями: чтобы успеть приземлиться и снова прыгнуть.
   double get minGap => speed * 0.78 + 130;
 
+  /// Граница зоны — начинается бой с боссом; продержался — награда и новая зона.
+  void _bossStep(double dt) {
+    if (!inBoss && meters >= (zoneIndex + 1) * zoneMeters) {
+      bossLeft = bossSeconds;
+      _nextThrow = 1.6;
+      events.add('boss');
+      return;
+    }
+    if (!inBoss) return;
+    bossLeft -= dt;
+    _nextThrow -= dt;
+    bossWindup = math.max(0, bossWindup - dt);
+    if (_nextThrow <= 0.45 && bossWindup == 0 && _nextThrow > 0) bossWindup = 0.45;
+    if (_nextThrow <= 0 && bossLeft > 1.5) {
+      final high = rnd.nextBool();
+      final k = high ? ObKind.snowballHigh : ObKind.snowballLow;
+      final sz = obSize[k]!;
+      obstacles.add(Obstacle(k, 760, sz.$3, sz.$1, sz.$2));
+      // Чем дальше, тем чаще бросает, но не чаще, чем успеваешь приземлиться.
+      _nextThrow = math.max(0.95, 1.6 - bossesBeaten * 0.12) + rnd.nextDouble() * 0.5;
+      events.add('throw');
+    }
+    if (bossLeft <= 0) {
+      bossLeft = 0;
+      bossesBeaten++;
+      zoneIndex++;
+      flakes += 30;
+      flakePoints += 30;
+      _nextObstacleAt = dist + minGap;
+      events.add('boss_win');
+    }
+  }
+
   void _spawn() {
     const spawnX = 900.0;
-    if (dist >= _nextObstacleAt) {
+    // Перед боссом — пустая дорога, чтобы препятствия не совпали со снежками.
+    final calmBeforeBoss = meters >= (zoneIndex + 1) * zoneMeters - 90;
+    if (dist >= _nextObstacleAt && !calmBeforeBoss) {
       final kind = _pickKind();
       final s = obSize[kind]!;
       obstacles.add(Obstacle(kind, spawnX, s.$3, s.$1, s.$2));
       // Связка из двух, когда уже быстро: ледышка и сразу ворона.
       var extra = 0.0;
-      if (t > 40 && rnd.nextDouble() < 0.18 && kind != ObKind.crow) {
-        final c = obSize[ObKind.crow]!;
+      if (t > 40 && rnd.nextDouble() < 0.18 && !isHigh(kind)) {
+        final flyer = switch (zone) { Zone.forest => ObKind.crow, Zone.cave => ObKind.bat, Zone.mountains => ObKind.eagle };
+        final c = obSize[flyer]!;
         final off = s.$1 + speed * 0.55;
-        obstacles.add(Obstacle(ObKind.crow, spawnX + off, c.$3, c.$1, c.$2));
+        obstacles.add(Obstacle(flyer, spawnX + off, c.$3, c.$1, c.$2));
         extra = off;
       }
       final gap = minGap + extra + rnd.nextDouble() * (260 + 80 * math.max(0, 1 - t / 60));
@@ -186,16 +271,31 @@ class World {
   ObKind _pickKind() {
     final r = rnd.nextDouble();
     if (t < 8) return r < 0.6 ? ObKind.snowman : ObKind.ice; // начало — попроще
-    if (r < 0.26) return ObKind.snowman;
-    if (r < 0.44) return ObKind.ice;
-    if (r < 0.60) return ObKind.log;
-    if (r < 0.78) return ObKind.tallSnowman;
-    return ObKind.crow;
+    switch (zone) {
+      case Zone.forest:
+        if (r < 0.26) return ObKind.snowman;
+        if (r < 0.44) return ObKind.ice;
+        if (r < 0.60) return ObKind.log;
+        if (r < 0.78) return ObKind.tallSnowman;
+        return ObKind.crow;
+      case Zone.cave:
+        if (r < 0.30) return ObKind.ice;
+        if (r < 0.50) return ObKind.icicle;
+        if (r < 0.68) return ObKind.rock;
+        if (r < 0.84) return ObKind.bat;
+        return ObKind.tallSnowman;
+      case Zone.mountains:
+        if (r < 0.28) return ObKind.rock;
+        if (r < 0.46) return ObKind.log;
+        if (r < 0.62) return ObKind.snowman;
+        if (r < 0.80) return ObKind.eagle;
+        return ObKind.icicle;
+    }
   }
 
   void _flakes(double x, double gap, ObKind kind) {
     final n = 5 + rnd.nextInt(4);
-    final arc = kind != ObKind.crow && rnd.nextBool();
+    final arc = !isHigh(kind) && rnd.nextBool();
     for (var i = 0; i < n; i++) {
       final f = n == 1 ? 0.5 : i / (n - 1);
       if (arc) {
@@ -204,7 +304,7 @@ class World {
         final py = 30 + math.sin(f * math.pi) * 100;
         pickups.add(Pickup(PickKind.flake, px, py));
       } else {
-        pickups.add(Pickup(PickKind.flake, x + 120 + f * math.min(gap - 200, 260), kind == ObKind.crow ? 8 : 14));
+        pickups.add(Pickup(PickKind.flake, x + 120 + f * math.min(gap - 200, 260), isHigh(kind) ? 8 : 14));
       }
     }
   }
@@ -288,3 +388,33 @@ const skins = [
 ];
 
 Skin skinById(String id) => skins.firstWhere((s) => s.id == id, orElse: () => skins.first);
+
+// ───── «Призрак» забега и «Забег дня» ─────
+
+/// Отсчёт призрака: высота (0–254, шаг 2) и «пригнулся» (255 — пригнулся на земле).
+int encodeGhostSample(double y, bool sliding) => sliding && y <= 0 ? 255 : (y / 2).round().clamp(0, 254);
+
+/// (высота, пригнулся) из отсчёта.
+(double, bool) decodeGhostSample(int v) => v == 255 ? (0.0, true) : (v * 2.0, false);
+
+/// Призрак в строку (для сервера): base64 байтов.
+String ghostToString(List<int> samples) => base64Encode(samples.map((v) => v.clamp(0, 255)).toList());
+
+List<int> ghostFromString(String s) {
+  try {
+    return base64Decode(s);
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Сид «Забега дня»: одинаковый у всех в этот день (по UTC).
+int dailySeed(DateTime now) {
+  final d = now.toUtc();
+  return d.year * 10000 + d.month * 100 + d.day;
+}
+
+String dailyKey(DateTime now) {
+  final d = now.toUtc();
+  return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}

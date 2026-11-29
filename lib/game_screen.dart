@@ -14,8 +14,12 @@ import 'ui.dart';
 
 /// Сам забег. Тап / пробел / ↑ — прыжок (в воздухе ещё раз — двойной). Свайп вниз / ↓ — пригнуться.
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key, required this.sprites});
+  const GameScreen({super.key, required this.sprites, this.daily = false, this.ghosts = const []});
   final Sprites sprites;
+
+  /// «Забег дня»: одна трасса на всех, без улучшений, с призраками друзей.
+  final bool daily;
+  final List<Ghost> ghosts;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -29,6 +33,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   bool paused = false, finished = false, record = false;
   final _focus = FocusNode();
   double? _dragStartY;
+  String? banner;
+  double _bannerUntil = 0;
 
   @override
   void initState() {
@@ -52,10 +58,15 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   }
 
   void _newWorld() {
-    world = World(seed: DateTime.now().microsecondsSinceEpoch & 0x7fffffff, perks: Save.perks);
+    world = widget.daily
+        ? World(seed: dailySeed(DateTime.now()), recordGhost: true)
+        : World(seed: DateTime.now().microsecondsSinceEpoch & 0x7fffffff, perks: Save.perks);
+    banner = widget.daily ? 'Забег дня — трасса одна на всех' : null;
+    _bannerUntil = time + 3;
     finished = false;
     record = false;
     paused = false;
+    dailyRecord = false;
   }
 
   void _tick(Duration elapsed) {
@@ -72,6 +83,12 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             HapticFeedback.mediumImpact();
           case 'bonus':
             HapticFeedback.lightImpact();
+          case 'boss':
+            HapticFeedback.heavyImpact();
+            _show('Босс: ${bossNames[world.zone.index]}! Продержись ${bossSeconds.round()} с');
+          case 'boss_win':
+            HapticFeedback.mediumImpact();
+            _show('+30 ❄  Новая зона: ${zoneNames[world.zone.index]}');
         }
       }
       world.events.clear();
@@ -80,13 +97,27 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     setState(() {});
   }
 
+  void _show(String text) {
+    banner = text;
+    _bannerUntil = time + 3;
+  }
+
   Future<void> _finish() async {
     if (finished) return;
     finished = true;
     record = await Save.finishRun(world.score, world.flakes, world.dist / 10);
     unawaited(Leaderboard.submit(world.score, world.flakes, (world.dist / 10).round()));
+    if (widget.daily) {
+      final day = dailyKey(DateTime.now());
+      final key = 'daily_$day';
+      dailyRecord = world.score > Save.getInt(key);
+      if (dailyRecord) await Save.set(key, world.score);
+      unawaited(Leaderboard.submitDaily(day, world.score, ghostToString(world.ghost)));
+    }
     if (mounted) setState(() {});
   }
+
+  bool dailyRecord = false;
 
   void _jump() {
     if (finished || paused) return;
@@ -156,7 +187,14 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             }
           },
           child: Stack(children: [
-            Positioned.fill(child: CustomPaint(painter: WorldPainter(world, skin, widget.sprites, time))),
+            Positioned.fill(child: CustomPaint(painter: WorldPainter(world, skin, widget.sprites, time, ghosts: widget.ghosts))),
+            if (banner != null && time < _bannerUntil)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 70,
+                child: IgnorePointer(child: Center(child: Text(banner!, style: pixelStyle(20, color: W.warn), textAlign: TextAlign.center))),
+              ),
             SafeArea(child: _hud()),
             // Кнопка «пригнуться» для телефона (можно и свайпом вниз).
             if (!finished && !paused)
@@ -197,9 +235,24 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             if (world.magnetLeft > 0) _timer('🧲', world.magnetLeft, Save.perks.magnetSeconds, W.bad),
             if (world.doubleLeft > 0) _timer('×2', world.doubleLeft, Save.perks.doubleSeconds, W.warn),
             if (world.shield) Text('🛡 щит', style: pixelStyle(14, color: W.ice)),
+            if (world.inBoss) ...[
+              const SizedBox(height: 4),
+              Text(bossNames[world.zone.index], style: pixelStyle(14, color: W.bad)),
+              SizedBox(
+                width: 140,
+                height: 8,
+                child: LinearProgressIndicator(
+                  value: (world.bossLeft / bossSeconds).clamp(0.0, 1.0).toDouble(),
+                  color: W.bad,
+                  backgroundColor: Colors.white24,
+                ),
+              ),
+            ] else
+              Text('${zoneNames[world.zone.index]} · до босса ${math.max(0, (world.zoneIndex + 1) * zoneMeters - world.meters)} м',
+                  style: pixelStyle(11, color: W.muted)),
           ]),
           const Spacer(),
-          Text('рекорд ${math.max(Save.best, finished ? 0 : world.score)}', style: pixelStyle(13, color: W.muted)),
+          Text(widget.daily ? 'забег дня' : 'рекорд ${math.max(Save.best, finished ? 0 : world.score)}', style: pixelStyle(13, color: W.muted)),
           const SizedBox(width: 6),
           IconButton(
             onPressed: finished ? null : () => setState(() => paused = !paused),
@@ -241,7 +294,13 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
           child: Center(
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(record ? 'НОВЫЙ РЕКОРД!' : 'ПОЙМАН СУГРОБОМ', style: pixelStyle(28, color: record ? W.warn : Colors.white)),
+                Text(
+                  widget.daily
+                      ? (dailyRecord ? 'ЛУЧШИЙ ЗАБЕГ ДНЯ!' : 'ЗАБЕГ ДНЯ')
+                      : (record ? 'НОВЫЙ РЕКОРД!' : 'ПОЙМАН СУГРОБОМ'),
+                  style: pixelStyle(28, color: record || dailyRecord ? W.warn : Colors.white),
+                ),
+                if (world.bossesBeaten > 0) Text('боссов побеждено: ${world.bossesBeaten}', style: pixelStyle(14, color: W.good)),
                 const SizedBox(height: 12),
                 Text('${world.score}', style: pixelStyle(56)),
                 Text('❄ +${world.flakes} на счёт · ${(world.dist / 10).round()} м', style: pixelStyle(16, color: W.ice)),

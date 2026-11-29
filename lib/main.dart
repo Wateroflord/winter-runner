@@ -97,6 +97,8 @@ class _MenuScreenState extends State<MenuScreen> with SingleTickerProviderStateM
                   const SizedBox(height: 26),
                   PixelButton('Играть', onTap: () => _open(GameScreen(sprites: widget.sprites))),
                   const SizedBox(height: 10),
+                  PixelButton('Забег дня', secondary: true, onTap: () => _open(DailyScreen(sprites: widget.sprites))),
+                  const SizedBox(height: 10),
                   PixelButton('Магазин', secondary: true, onTap: () => _open(const ShopScreen())),
                   const SizedBox(height: 10),
                   PixelButton('Рекорды друзей', secondary: true, onTap: () => _open(const FriendsScreen())),
@@ -108,6 +110,97 @@ class _MenuScreenState extends State<MenuScreen> with SingleTickerProviderStateM
           ),
         ]),
       );
+}
+
+// ───────────────────────────── Забег дня ─────────────────────────────
+
+/// Одна трасса на всех на сутки (без улучшений магазина) и таблица друзей; лучшие бегут рядом призраками.
+class DailyScreen extends StatefulWidget {
+  const DailyScreen({super.key, required this.sprites});
+  final Sprites sprites;
+
+  @override
+  State<DailyScreen> createState() => _DailyScreenState();
+}
+
+class _DailyScreenState extends State<DailyScreen> {
+  List<(String, int, String, bool)>? rows;
+  String? error;
+  bool loading = false;
+  final String day = dailyKey(DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!Leaderboard.loggedIn) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      rows = await Leaderboard.daily(day);
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _run() async {
+    // Призраки: три лучших друга (кроме себя) и мой лучший забег.
+    final ghosts = <Ghost>[];
+    for (final r in rows ?? const <(String, int, String, bool)>[]) {
+      if (r.$3.isEmpty) continue;
+      if (r.$4 || ghosts.where((g) => g.name != 'ты').length < 3) {
+        ghosts.add(Ghost(r.$4 ? 'ты' : r.$1, ghostFromString(r.$3)));
+      }
+    }
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => GameScreen(sprites: widget.sprites, daily: true, ghosts: ghosts)));
+    await _load();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = Save.getInt('daily_$day');
+    return Scaffold(
+      appBar: AppBar(title: Text('Забег дня · $day', style: pixelStyle(18))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text(
+          'Сегодня у всех одна и та же трасса и одинаковые условия — без улучшений из магазина. '
+          'Лучшие друзья бегут рядом полупрозрачными призраками. Завтра — новая трасса.',
+          style: TextStyle(color: W.muted),
+        ),
+        const SizedBox(height: 14),
+        Center(child: Text('твой лучший сегодня: $mine', style: pixelStyle(16, color: W.ice))),
+        const SizedBox(height: 14),
+        Center(child: PixelButton('Бежать', onTap: _run)),
+        const SizedBox(height: 20),
+        if (!Leaderboard.loggedIn)
+          const Text('Войди в «Рекорды друзей» (логин Winter Chat), чтобы видеть таблицу и призраков.', style: TextStyle(color: W.muted))
+        else if (loading && rows == null)
+          const Center(child: CircularProgressIndicator())
+        else if (error != null)
+          Text(error!, style: const TextStyle(color: W.bad))
+        else if ((rows ?? []).isEmpty)
+          const Text('Сегодня ещё никто не бегал — будь первым!', style: TextStyle(color: W.muted))
+        else
+          for (final (i, r) in rows!.indexed)
+            Card(
+              color: r.$4 ? W.ice.withValues(alpha: 0.15) : W.surface,
+              child: ListTile(
+                leading: Text(i < 3 ? ['🥇', '🥈', '🥉'][i] : '${i + 1}', style: pixelStyle(20)),
+                title: Text(r.$4 ? '${r.$1} (ты)' : r.$1, style: pixelStyle(15)),
+                subtitle: r.$3.isNotEmpty && i < 3 && !r.$4 ? const Text('бежит призраком', style: TextStyle(color: W.muted)) : null,
+                trailing: Text('${r.$2}', style: pixelStyle(18, color: W.warn)),
+              ),
+            ),
+      ]),
+    );
+  }
 }
 
 // ───────────────────────────── Магазин ─────────────────────────────
@@ -368,6 +461,10 @@ class HelpScreen extends StatelessWidget {
           _Help('Пригнуться', 'Кнопка ▼ слева внизу, свайп вниз, S или ↓ (держи — бежишь пригнувшись). В воздухе — быстро вниз.'),
           _Help('Снеговики, лёд, брёвна', 'Перепрыгивай. Большой снеговик в цилиндре — выше, прыгай раньше.'),
           _Help('Вороны', 'Летят на уровне головы — пригнись или перепрыгни двойным прыжком.'),
+          _Help('Зоны и боссы', 'Каждые 1000 м — новая зона: Зимний лес, Ледяная пещера (сосульки — пригнись), Горы. '
+              'На границе зоны — босс: 14 секунд кидает снежки — низкие перепрыгивай, высокие пропускай пригнувшись. '
+              'Продержался — +30 ❄.'),
+          _Help('Забег дня', 'Одна трасса на всех на сутки, без улучшений. Лучшие друзья бегут рядом призраками.'),
           _Help('❄ Снежинки', '+10 очков каждая и копятся на счёт — их тратишь в магазине.'),
           _Help('🧲 ×2 🛡', 'Магнит притягивает снежинки, ×2 удваивает их, щит прощает одно столкновение.'),
           _Help('Рекорды друзей', 'Войди логином Winter Chat — лучший результат сам уйдёт в общую таблицу.'),
