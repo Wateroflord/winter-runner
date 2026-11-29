@@ -1,0 +1,8 @@
+{
+  "run":   {"file": "run.png",   "frames": 6, "fps": 12},
+  "jump":  {"file": "jump.png",  "frames": 1},
+  "slide": {"file": "slide.png", "frames": 2, "fps": 8},
+  "snowman": {"file": "snowman.png"},
+  "crow":  {"file": "crow.png", "frames": 4, "fps": 10},
+  "flake": {"file": "flake.png", "frames": 4, "fps": 6}
+}
