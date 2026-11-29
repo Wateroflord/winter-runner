@@ -20,8 +20,10 @@ void main() {
     await t.tap(find.text('Магазин'));
     await t.pumpAndSettle();
     expect(find.text('Герои'), findsOneWidget);
+    await t.ensureVisible(find.text('Огонёк'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Огонёк'));
-    await t.pump();
+    await t.pumpAndSettle();
     expect(Save.skin, 'fire');
     expect(Save.bank, 5000 - 150);
     await t.pageBack();
